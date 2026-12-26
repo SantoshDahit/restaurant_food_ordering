@@ -4,7 +4,17 @@ FROM eclipse-temurin:17-jdk AS build
 WORKDIR /src
 COPY gradlew settings.gradle build.gradle ./
 COPY gradle gradle
-RUN chmod +x gradlew && ./gradlew dependencies --configuration runtimeClasspath --no-daemon -q > /dev/null
+# Maven Central often answers "429 Too Many Requests" to Render's shared addresses,
+# so try Google's mirror of it first. Only this image build is affected.
+RUN mkdir -p /root/.gradle/init.d && printf '%s\n' \
+  'def mirror = "https://maven-central.storage-download.googleapis.com/maven2/"' \
+  'beforeSettings { it.pluginManagement.repositories { maven { url mirror }; gradlePluginPortal() } }' \
+  'allprojects { repositories { maven { url mirror } } }' \
+  > /root/.gradle/init.d/mirror.gradle
+RUN chmod +x gradlew && for i in 1 2 3; do \
+    ./gradlew dependencies --configuration runtimeClasspath --no-daemon -q > /dev/null && exit 0; \
+    echo "Download attempt $i failed"; sleep $((i * 20)); \
+  done; exit 1
 COPY src/main src/main
 RUN ./gradlew bootJar --no-daemon -q
 # Unpack into plain jars: the JVM's class archive (below) cannot read nested ones.
