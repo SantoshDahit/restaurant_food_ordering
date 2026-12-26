@@ -1,0 +1,42 @@
+# Free investor demo. Setup steps: DEPLOY-FREE.md
+services:
+  - type: web
+    name: restaurant-demo-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile.render
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: DB_HOST
+        sync: false
+      - key: DB_USERNAME
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      # At least 12 characters each. Give investors only the demo password.
+      - key: SEED_ADMIN_PASSWORD
+        sync: false
+      - key: SEED_DEMO_PASSWORD
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CREDENTIAL_ENCRYPTION_KEY
+        generateValue: true # base64, 256 bits: exactly what the app needs
+
+  - type: web
+    name: restaurant-demo
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && VITE_API_BASE_URL="$API_ORIGIN/api/v1" npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: API_ORIGIN
+        fromService:
+          type: web
+          name: restaurant-demo-api
+          envVarKey: RENDER_EXTERNAL_URL
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

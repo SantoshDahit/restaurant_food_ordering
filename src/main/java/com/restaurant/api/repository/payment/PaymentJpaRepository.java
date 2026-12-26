@@ -40,4 +40,7 @@ public interface PaymentJpaRepository extends JpaRepository<Payment, String> {
 
     @Query("SELECT COALESCE(SUM(p.amount - p.refundedAmount), 0) FROM Payment p WHERE p.status = :status AND p.restaurantCode = :restaurantCode")
     BigDecimal sumNetAmountByStatusAndRestaurant(@Param("status") PaymentStatus status, @Param("restaurantCode") String restaurantCode);
+
+    @Query("SELECT COALESCE(SUM(p.amount - p.refundedAmount), 0) FROM Payment p WHERE p.orderCode = :orderCode AND p.status = :status")
+    BigDecimal sumNetAmountByOrderAndStatus(@Param("orderCode") String orderCode, @Param("status") PaymentStatus status);
 }

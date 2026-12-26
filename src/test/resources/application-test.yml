@@ -1,0 +1,40 @@
+# Starts a throwaway MySQL through Testcontainers (needs Docker). To use an
+# existing EMPTY database instead, set TEST_DB_URL / _USERNAME / _PASSWORD.
+spring:
+  datasource:
+    url: ${TEST_DB_URL:jdbc:tc:mysql:8.0:///restaurant_test}
+    username: ${TEST_DB_USERNAME:test}
+    password: ${TEST_DB_PASSWORD:test}
+  flyway:
+    # To run the suite on TiDB: TEST_FLYWAY_LOCATIONS=classpath:db/tidb,classpath:db/shared
+    locations: ${TEST_FLYWAY_LOCATIONS:classpath:db/migration,classpath:db/shared}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+
+jwt:
+  secret: test-only-secret-test-only-secret-test-only-secret-test-only-secret
+
+security:
+  credential-encryption-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+  seed:
+    admin-password: test-admin-password
+    demo-password: test-demo-password
+
+aws:
+  credentials:
+    access-key: test
+    secret-key: test
+  s3:
+    bucket-name: test
+    region: ap-northeast-2
+
+payment:
+  esewa:
+    mode: TEST
+    test:
+      form-url: https://esewa.invalid/form
+      status-url: https://esewa.invalid/status
+  fonepay:
+    mode: TEST

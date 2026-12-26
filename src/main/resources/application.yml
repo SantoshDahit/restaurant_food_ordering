@@ -10,3 +10,4 @@ spring:
     group:
       loc: 'common, security, loc, flyway'
       dev: 'common, security, dev, flyway'
+      demo: 'common, security' # no flyway profile: group members override demo's own settings

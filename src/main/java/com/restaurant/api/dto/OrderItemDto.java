@@ -20,7 +20,7 @@ public class OrderItemDto {
     ) {}
 
     public record PatchRequest(
-            Integer quantity,
+            @Min(1) Integer quantity,
             String spiceLevel,
             String notes
     ) {}

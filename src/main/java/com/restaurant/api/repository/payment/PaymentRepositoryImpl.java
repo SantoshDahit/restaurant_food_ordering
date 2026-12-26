@@ -1,5 +1,6 @@
 package com.restaurant.api.repository.payment;
 
+import java.math.BigDecimal;
 import com.restaurant.api.constant.PaymentStatus;
 import com.restaurant.api.dto.PaymentDto;
 import com.restaurant.api.entity.Payment;
@@ -33,6 +34,11 @@ public class PaymentRepositoryImpl implements PaymentRepository {
     @Override
     public boolean hasCompletedForOrder(String orderCode) {
         return paymentJpaRepository.existsByOrderCodeAndStatus(orderCode, PaymentStatus.COMPLETED);
+    }
+
+    @Override
+    public BigDecimal sumCompletedForOrder(String orderCode) {
+        return paymentJpaRepository.sumNetAmountByOrderAndStatus(orderCode, PaymentStatus.COMPLETED);
     }
 
     @Override

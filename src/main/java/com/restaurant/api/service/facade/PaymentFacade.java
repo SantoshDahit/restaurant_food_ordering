@@ -1,5 +1,6 @@
 package com.restaurant.api.service.facade;
 
+import com.restaurant.api.security.RestaurantAccessGuard;
 import com.restaurant.api.annotation.Facade;
 import com.restaurant.api.constant.OrderType;
 import com.restaurant.api.dto.OrdersDto;
@@ -15,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Facade
 @RequiredArgsConstructor
 public class PaymentFacade {
+    private final RestaurantAccessGuard accessGuard;
     private final PaymentService paymentService;
     private final PaymentMapper paymentMapper;
     private final OrdersFacade ordersFacade;
@@ -69,6 +71,7 @@ public class PaymentFacade {
     @Transactional(readOnly = true)
     public PaymentDto.Response getByCode(String code) {
         Payment payment = paymentService.getByCode(code);
+        accessGuard.requireAccess(payment.getRestaurantCode());
         return paymentMapper.toResponse(payment);
     }
 
@@ -81,12 +84,14 @@ public class PaymentFacade {
 
     @Transactional(readOnly = true)
     public Page<PaymentDto.Response> search(PaymentDto.SearchRequest request, Pageable pageable) {
+        accessGuard.requireAccess(request.restaurantCode());
         return paymentService.search(request, pageable)
                 .map(paymentMapper::toResponse);
     }
 
     @Transactional
     public PaymentDto.Response updateStatus(String code, PaymentDto.StatusUpdateRequest request) {
+        accessGuard.requireAccess(paymentService.getByCode(code).getRestaurantCode());
         Payment payment = paymentService.updateStatus(code, request);
         return paymentMapper.toResponse(payment);
     }

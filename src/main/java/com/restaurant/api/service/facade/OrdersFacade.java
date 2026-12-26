@@ -1,5 +1,8 @@
 package com.restaurant.api.service.facade;
 
+import com.restaurant.api.exception.ErrorCode;
+import com.restaurant.api.exception.ApiException;
+import com.restaurant.api.security.RestaurantAccessGuard;
 import com.restaurant.api.annotation.Facade;
 import com.restaurant.api.constant.OrderStatus;
 import com.restaurant.api.constant.OrderType;
@@ -30,6 +33,7 @@ import java.util.List;
 @Facade
 @RequiredArgsConstructor
 public class OrdersFacade {
+    private final RestaurantAccessGuard accessGuard;
     private final OrdersService ordersService;
     private final OrderItemService orderItemService;
     private final OrdersMapper ordersMapper;
@@ -42,6 +46,18 @@ public class OrdersFacade {
 
     @Transactional
     public OrdersDto.Response create(OrdersDto.CreateRequest request) {
+        // Public endpoint: the table must really belong to the claimed restaurant,
+        // and only that restaurant's staff may attribute an order to a waiter.
+        if (request.tableCode() != null) {
+            RestaurantTable table = restaurantTableRepository.findByCode(request.tableCode())
+                    .orElseThrow(() -> new ApiException(ErrorCode.TABLE_NOT_FOUND));
+            if (!table.getRestaurantCode().equals(request.restaurantCode())) {
+                throw new ApiException(ErrorCode.TABLE_NOT_FOUND);
+            }
+        }
+        if (request.waiterCode() != null) {
+            accessGuard.requireAccess(request.restaurantCode());
+        }
         Orders orders = ordersService.create(request);
         markTableOccupied(orders.getTableCode());
         return ordersMapper.toResponse(orders);
@@ -95,6 +111,7 @@ public class OrdersFacade {
      */
     @Transactional(readOnly = true)
     public List<OrdersDto.DetailResponse> getKitchenQueue(String restaurantCode) {
+        accessGuard.requireAccess(restaurantCode);
         OrdersDto.SearchRequest req = new OrdersDto.SearchRequest(restaurantCode, null, null, null);
         return ordersService.search(req, Pageable.ofSize(200)).getContent().stream()
                 .filter(o -> o.getStatus() == OrderStatus.PENDING
@@ -103,7 +120,7 @@ public class OrdersFacade {
                 // Prepaid channels (kiosk/takeaway) must not reach the kitchen
                 // until payment is settled. Dine-in (table/QR/waiter) pays at
                 // the end, so it shows immediately.
-                .filter(o -> !isPrepaidChannel(o.getOrderType()) || paymentService.hasCompletedPayment(o.getCode()))
+                .filter(o -> !isPrepaidChannel(o.getOrderType()) || paymentService.isFullyPaid(o))
                 .sorted((a, b) -> a.getCreatedAt().compareTo(b.getCreatedAt()))
                 .map(this::buildDetail)
                 .toList();
@@ -140,11 +157,13 @@ public class OrdersFacade {
 
     @Transactional(readOnly = true)
     public Page<OrdersDto.Response> search(OrdersDto.SearchRequest request, Pageable pageable) {
+        accessGuard.requireAccess(request.restaurantCode());
         return ordersService.search(request, pageable).map(ordersMapper::toResponse);
     }
 
     @Transactional
     public OrdersDto.Response updateStatus(String code, OrdersDto.StatusUpdateRequest request) {
+        accessGuard.requireAccess(ordersService.getByCode(code).getRestaurantCode());
         Orders orders = ordersService.updateStatus(code, request);
         orderItemService.updateStatusByOrderCode(code, request.status());
         if (isTerminalStatus(request.status())) {
@@ -156,6 +175,7 @@ public class OrdersFacade {
     @Transactional
     public void delete(String code) {
         Orders orders = ordersService.getByCode(code);
+        accessGuard.requireAccess(orders.getRestaurantCode());
         ordersService.delete(code);
         freeTableIfOccupied(orders.getTableCode());
     }

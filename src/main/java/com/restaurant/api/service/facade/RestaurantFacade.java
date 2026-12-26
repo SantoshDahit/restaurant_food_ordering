@@ -1,5 +1,6 @@
 package com.restaurant.api.service.facade;
 
+import com.restaurant.api.security.RestaurantAccessGuard;
 import com.restaurant.api.annotation.Facade;
 import com.restaurant.api.dto.RestaurantDto;
 import com.restaurant.api.entity.Restaurant;
@@ -15,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Facade
 @RequiredArgsConstructor
 public class RestaurantFacade {
+    private final RestaurantAccessGuard accessGuard;
     private final RestaurantService restaurantService;
     private final RestaurantFonepayService restaurantFonepayService;
     private final RestaurantEsewaService restaurantEsewaService;
@@ -22,16 +24,19 @@ public class RestaurantFacade {
 
     @Transactional
     public RestaurantDto.Response create(RestaurantDto.CreateRequest request) {
+        accessGuard.requireSelfOrAdmin(request.userCode());
         return toResponse(restaurantService.create(request));
     }
 
     @Transactional(readOnly = true)
     public RestaurantDto.Response getByCode(String code) {
+        accessGuard.requireAccess(code);
         return toResponse(restaurantService.getByCode(code));
     }
 
     @Transactional(readOnly = true)
     public RestaurantDto.Response getByUserCode(String userCode) {
+        accessGuard.requireSelfOrAdmin(userCode);
         return toResponse(restaurantService.getByUserCode(userCode));
     }
 
@@ -48,11 +53,13 @@ public class RestaurantFacade {
 
     @Transactional
     public RestaurantDto.Response update(String code, RestaurantDto.PatchRequest request) {
+        accessGuard.requireAccess(code);
         return toResponse(restaurantService.update(code, request));
     }
 
     @Transactional
     public RestaurantDto.Response updateFonepayCredentials(String code, RestaurantDto.FonepayCredentialsRequest request) {
+        accessGuard.requireAccess(code);
         Restaurant restaurant = restaurantService.getByCode(code); // 404 if the restaurant is bogus
         restaurantFonepayService.save(code, request);
         return toResponse(restaurant);
@@ -60,6 +67,7 @@ public class RestaurantFacade {
 
     @Transactional
     public RestaurantDto.Response updateEsewaCredentials(String code, RestaurantDto.EsewaCredentialsRequest request) {
+        accessGuard.requireAccess(code);
         Restaurant restaurant = restaurantService.getByCode(code); // 404 if the restaurant is bogus
         restaurantEsewaService.save(code, request);
         return toResponse(restaurant);
@@ -67,6 +75,7 @@ public class RestaurantFacade {
 
     @Transactional
     public void delete(String code) {
+        accessGuard.requireAccess(code);
         restaurantService.delete(code);
     }
 

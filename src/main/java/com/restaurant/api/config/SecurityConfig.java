@@ -44,6 +44,7 @@ public class SecurityConfig {
                         // Auth + docs (always public)
                         .requestMatchers("/v1/auth/**").permitAll()
                         .requestMatchers("/v1/email-verifications/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/v1/health").permitAll()
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
 
                         // Public lookups the customer-facing UI relies on
@@ -52,11 +53,13 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/v1/tables/by-table-code/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/v1/menu-categories/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/v1/menu-items/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/v1/files/*").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/v1/files/*", "/v1/files/*/content").permitAll()
                         .requestMatchers(HttpMethod.GET, "/uploads/**").permitAll()
 
                         // Customer order flow (QR/kiosk: place an order, add items, view status, pay)
                         .requestMatchers(HttpMethod.POST, "/v1/orders").permitAll()
+                        // Staff lists: must precede the public "/v1/orders/*" wildcard below
+                        .requestMatchers(HttpMethod.GET, "/v1/orders/search", "/v1/orders/kitchen").authenticated()
                         .requestMatchers(HttpMethod.GET, "/v1/orders/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/v1/orders/*/detail").permitAll()
                         .requestMatchers(HttpMethod.GET, "/v1/orders/*/items").permitAll()
@@ -75,6 +78,8 @@ public class SecurityConfig {
 
                         // Platform admin endpoints — ADMIN role only
                         .requestMatchers("/v1/admin/**").hasAuthority("ADMIN")
+                        // Cross-restaurant directories, used only by the admin portal
+                        .requestMatchers(HttpMethod.GET, "/v1/restaurants/search", "/v1/users/search").hasAuthority("ADMIN")
 
                         // Everything else requires a valid JWT
                         .anyRequest().authenticated()

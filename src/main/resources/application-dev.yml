@@ -33,6 +33,16 @@ jwt:
 #  upload-dir: ${FILE_UPLOAD_DIR}
 #  base-url: ${FILE_BASE_URL}
 
+security:
+  # AES-256 master key (base64, 32 bytes) for per-restaurant payment secrets.
+  # No default on purpose: startup fails without it. Generate one with
+  # `openssl rand -base64 32`. Changing it makes saved credentials undecryptable.
+  credential-encryption-key: ${CREDENTIAL_ENCRYPTION_KEY}
+  # Replace the public password on seeded accounts (see SeededPasswordInitializer).
+  seed:
+    admin-password: ${SEED_ADMIN_PASSWORD:}
+    demo-password: ${SEED_DEMO_PASSWORD:}
+
 aws:
   s3:
     bucket-name: bookingsystemstorage

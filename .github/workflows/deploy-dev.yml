@@ -158,6 +158,9 @@ jobs:
               -e AWS_ACCESS_KEY_ID=${{ secrets.AWS_ACCESS_KEY_ID }} \
               -e AWS_SECRET_ACCESS_KEY=${{ secrets.AWS_SECRET_ACCESS_KEY }} \
               -e JWT_SECRET=${{ secrets.JWT_SECRET }} \
+              -e CREDENTIAL_ENCRYPTION_KEY="${{ secrets.CREDENTIAL_ENCRYPTION_KEY }}" \
+              -e SEED_ADMIN_PASSWORD="${{ secrets.SEED_ADMIN_PASSWORD }}" \
+              -e SEED_DEMO_PASSWORD="${{ secrets.SEED_DEMO_PASSWORD }}" \
               -e SMTP_HOST=${{ secrets.SMTP_HOST }} \
               -e SMTP_PORT=${{ secrets.SMTP_PORT }} \
               -e SMTP_USERNAME=${{ secrets.SMTP_USERNAME }} \

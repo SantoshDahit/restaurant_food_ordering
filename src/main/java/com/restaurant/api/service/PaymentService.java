@@ -1,10 +1,12 @@
 package com.restaurant.api.service;
 
+import com.restaurant.api.constant.OrderStatus;
 import com.restaurant.api.constant.PaymentMethod;
 import com.restaurant.api.constant.PaymentStatus;
 import com.restaurant.api.dto.PaymentDto;
 import com.restaurant.api.entity.Orders;
 import com.restaurant.api.entity.Payment;
+import com.restaurant.api.entity.User;
 import com.restaurant.api.exception.ApiException;
 import com.restaurant.api.exception.ErrorCode;
 import com.restaurant.api.gateway.esewa.EsewaCredentials;
@@ -16,15 +18,22 @@ import com.restaurant.api.gateway.fonepay.FonepayGateway;
 import com.restaurant.api.gateway.fonepay.FonepayQr;
 import com.restaurant.api.gateway.fonepay.FonepayVerification;
 import com.restaurant.api.repository.payment.PaymentRepository;
+import com.restaurant.api.security.RestaurantAccessGuard;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
 @Service
 @RequiredArgsConstructor
 public class PaymentService {
+    private static final int GATEWAY_WINDOW_MINUTES = 10;
+
+    private final RestaurantAccessGuard accessGuard;
     private final PaymentRepository paymentRepository;
     private final OrdersService ordersService;
     private final ReceiptService receiptService;
@@ -49,25 +58,43 @@ public class PaymentService {
         return paymentRepository.search(searchRequest, pageable);
     }
 
+    /**
+     * Record a counter payment. This endpoint is public (customers choose "pay
+     * at the counter"), so only the restaurant's own staff may record a digital
+     * payment, a reference, or a part payment. Everyone else gets a PENDING
+     * CASH/POS row for the amount the server says is due.
+     */
     @Transactional
     public Payment create(PaymentDto.CreateRequest request) {
-        // Verify the order exists before insert so we return a clean 404
-        // instead of a DB FK violation 500.
         Orders order = ordersService.getByCode(request.orderCode());
+        BigDecimal due = requireAmountDue(order);
+        boolean staff = accessGuard.canAccess(order.getRestaurantCode());
+        boolean counterMethod = request.paymentMethod() == PaymentMethod.CASH
+                || request.paymentMethod() == PaymentMethod.POS;
+        if (!staff && !counterMethod) {
+            throw new ApiException(ErrorCode.PAYMENT_METHOD_NOT_ALLOWED);
+        }
+
+        BigDecimal amount = due;
+        if (staff && request.amount() != null) {
+            if (request.amount().signum() <= 0 || request.amount().compareTo(due) > 0) {
+                throw new ApiException(ErrorCode.PAYMENT_AMOUNT_MISMATCH);
+            }
+            amount = request.amount();
+        }
 
         Payment payment = new Payment(
-                request.restaurantCode(),
-                request.orderCode(),
-                request.processedBy(),
+                order.getRestaurantCode(),
+                order.getCode(),
+                staff ? accessGuard.currentUser().map(User::getCode).orElse(null) : null,
                 request.paymentMethod(),
-                request.amount(),
-                request.transactionRef(),
-                request.receiptNumber()
+                amount,
+                staff ? request.transactionRef() : null,
+                staff ? request.receiptNumber() : null
         );
-        // Digital methods (eSewa, Khalti) confirm at the gateway
-        // so we mark them COMPLETED immediately. CASH and POS stay PENDING — the
-        // cashier confirms manually after physically receiving the payment.
-        if (isAutoCompleteMethod(request.paymentMethod())) {
+        // Staff recording a wallet payment attest that it arrived. CASH/POS stay
+        // PENDING until the cashier confirms; ESEWA only settles via its gateway.
+        if (!counterMethod && request.paymentMethod() != PaymentMethod.ESEWA) {
             payment.complete();
         }
         Payment saved = paymentRepository.save(payment);
@@ -76,14 +103,40 @@ public class PaymentService {
         return saved;
     }
 
-    private boolean isAutoCompleteMethod(PaymentMethod m) {
-        // CASH/POS settle manually at the counter. ESEWA settles through the
-        // real gateway (PENDING until the verified callback). The remaining
-        // digital methods are still simulated and confirm on creation.
-        return m != null
-                && m != PaymentMethod.CASH
-                && m != PaymentMethod.POS
-                && m != PaymentMethod.ESEWA;
+    /** What is still owed on an order: its total minus everything already settled. */
+    private BigDecimal amountDue(Orders order) {
+        return order.getTotalAmount().subtract(paymentRepository.sumCompletedForOrder(order.getCode()));
+    }
+
+    private BigDecimal requireAmountDue(Orders order) {
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            throw new ApiException(ErrorCode.ORDER_CANNOT_BE_MODIFIED);
+        }
+        BigDecimal due = amountDue(order);
+        if (due.signum() <= 0) {
+            throw new ApiException(hasCompletedPayment(order.getCode())
+                    ? ErrorCode.ORDER_ALREADY_PAID : ErrorCode.INVALID_REQUEST);
+        }
+        return due;
+    }
+
+    /** True once settled payments cover the whole order, not merely when one exists. */
+    @Transactional(readOnly = true)
+    public boolean isFullyPaid(Orders order) {
+        return hasCompletedPayment(order.getCode()) && amountDue(order).signum() <= 0;
+    }
+
+    /**
+     * True while the customer may be paying at a gateway. The amount was fixed
+     * when that payment started, so the bill must not grow underneath it.
+     */
+    @Transactional(readOnly = true)
+    public boolean isGatewayPaymentInProgress(String orderCode) {
+        LocalDateTime cutoff = LocalDateTime.now().minusMinutes(GATEWAY_WINDOW_MINUTES);
+        return paymentRepository.findPendingByOrderCode(orderCode).stream()
+                .filter(p -> p.getPaymentMethod() == PaymentMethod.ESEWA
+                        || p.getPaymentMethod() == PaymentMethod.FONEPAY)
+                .anyMatch(p -> p.getCreatedAt() != null && p.getCreatedAt().isAfter(cutoff));
     }
 
     /**
@@ -93,15 +146,17 @@ public class PaymentService {
      */
     @Transactional
     public PaymentDto.EsewaInitiateResponse initiateEsewa(PaymentDto.EsewaInitiateRequest request) {
-        ordersService.getByCode(request.orderCode()); // 404 early if the order is bogus
-        EsewaCredentials creds = restaurantEsewaService.getDecrypted(request.restaurantCode());
+        // Amount and merchant both come from the order, never from the client.
+        Orders order = ordersService.getByCode(request.orderCode());
+        BigDecimal due = requireAmountDue(order);
+        EsewaCredentials creds = restaurantEsewaService.getDecrypted(order.getRestaurantCode());
 
         Payment payment = new Payment(
-                request.restaurantCode(),
-                request.orderCode(),
+                order.getRestaurantCode(),
+                order.getCode(),
                 null,
                 PaymentMethod.ESEWA,
-                request.amount(),
+                due,
                 null,
                 null
         );
@@ -157,19 +212,20 @@ public class PaymentService {
     @Transactional
     public PaymentDto.FonepayInitiateResponse initiateFonepay(PaymentDto.FonepayInitiateRequest request) {
         Orders order = ordersService.getByCode(request.orderCode());
-        FonepayCredentials creds = restaurantFonepayService.getDecrypted(request.restaurantCode());
+        // Amount and merchant both come from the order, never from the client.
+        BigDecimal due = requireAmountDue(order);
+        FonepayCredentials creds = restaurantFonepayService.getDecrypted(order.getRestaurantCode());
 
-        // Charge the order's authoritative total — never a client-supplied amount.
         Payment payment = new Payment(
-                request.restaurantCode(), request.orderCode(), null,
-                PaymentMethod.FONEPAY, order.getTotalAmount(), null, null);
+                order.getRestaurantCode(), order.getCode(), null,
+                PaymentMethod.FONEPAY, due, null, null);
         Payment saved = paymentRepository.save(payment);
 
         String prn = saved.getCode();
         FonepayQr qr = fonepayGateway.generateQr(
-                creds, order.getTotalAmount(), prn, order.getOrderNumber(), "Order");
+                creds, due, prn, order.getOrderNumber(), "Order");
         return new PaymentDto.FonepayInitiateResponse(
-                saved.getCode(), prn, qr.qrMessage(), qr.websocketUrl(), order.getTotalAmount());
+                saved.getCode(), prn, qr.qrMessage(), qr.websocketUrl(), due);
     }
 
     /**

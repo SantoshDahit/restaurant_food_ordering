@@ -17,7 +17,8 @@ public class PaymentDto {
             @NotBlank String orderCode,
             String processedBy,
             @NotNull PaymentMethod paymentMethod,
-            @NotNull BigDecimal amount,
+            /* Honoured for restaurant staff only; customers are charged the amount due. */
+            BigDecimal amount,
             String transactionRef,
             String receiptNumber
     ) {}
@@ -26,7 +27,6 @@ public class PaymentDto {
     public record EsewaInitiateRequest(
             @NotBlank String restaurantCode,
             @NotBlank String orderCode,
-            @NotNull BigDecimal amount,
             @NotBlank String successUrl,
             @NotBlank String failureUrl
     ) {}

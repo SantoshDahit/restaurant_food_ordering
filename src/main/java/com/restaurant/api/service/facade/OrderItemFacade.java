@@ -1,5 +1,7 @@
 package com.restaurant.api.service.facade;
 
+import com.restaurant.api.service.PaymentService;
+import com.restaurant.api.security.RestaurantAccessGuard;
 import com.restaurant.api.annotation.Facade;
 import com.restaurant.api.constant.OrderStatus;
 import com.restaurant.api.dto.OrderItemDto;
@@ -20,9 +22,11 @@ import java.util.stream.Collectors;
 @Facade
 @RequiredArgsConstructor
 public class OrderItemFacade {
+    private final RestaurantAccessGuard accessGuard;
     private final OrderItemService orderItemService;
     private final OrderItemMapper orderItemMapper;
     private final OrdersService ordersService;
+    private final PaymentService paymentService;
 
     @Transactional
     public OrderItemDto.Response addItem(String orderCode, OrderItemDto.CreateRequest request) {
@@ -32,7 +36,21 @@ public class OrderItemFacade {
             throw new ApiException(ErrorCode.ORDER_CANNOT_BE_MODIFIED);
         }
 
-        OrderItem orderItem = orderItemService.create(orderCode, request);
+        // Adding to a settled bill would hand out unpaid food.
+        if (paymentService.isFullyPaid(order)) {
+            throw new ApiException(ErrorCode.ORDER_ALREADY_PAID);
+        }
+        // Customers reach this without logging in, so the discount and
+        // mid-payment additions are reserved for the restaurant itself.
+        if (!accessGuard.canAccess(order.getRestaurantCode())) {
+            if (request.discountAmount() != null && request.discountAmount().signum() != 0) {
+                throw new ApiException(ErrorCode.ACCESS_DENIED);
+            }
+            if (paymentService.isGatewayPaymentInProgress(orderCode)) {
+                throw new ApiException(ErrorCode.PAYMENT_IN_PROGRESS);
+            }
+        }
+        OrderItem orderItem = orderItemService.create(order, request);
         recalculate(orderCode);
 
         // A new round added after the kitchen already finished — send it back to
@@ -45,6 +63,7 @@ public class OrderItemFacade {
 
     @Transactional
     public OrderItemDto.Response updateItem(String orderCode, String itemCode, OrderItemDto.PatchRequest request) {
+        requireItemAccess(orderCode, itemCode);
         OrderItem orderItem = orderItemService.update(itemCode, request);
         recalculate(orderCode);
         return orderItemMapper.toResponse(orderItem);
@@ -52,8 +71,16 @@ public class OrderItemFacade {
 
     @Transactional
     public void removeItem(String orderCode, String itemCode) {
+        requireItemAccess(orderCode, itemCode);
         orderItemService.delete(itemCode);
         recalculate(orderCode);
+    }
+
+    private void requireItemAccess(String orderCode, String itemCode) {
+        accessGuard.requireAccess(ordersService.getByCode(orderCode).getRestaurantCode());
+        if (!orderItemService.findByCode(itemCode).getOrderCode().equals(orderCode)) {
+            throw new ApiException(ErrorCode.ORDER_ITEM_NOT_FOUND);
+        }
     }
 
     private void recalculate(String orderCode) {

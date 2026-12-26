@@ -36,6 +36,10 @@ jwt:
 #  upload-dir: ./uploads
 #  base-url: http://localhost:8080/api/uploads
 
+security:
+  # Local development only. This key is public in git history: never reuse it.
+  credential-encryption-key: ${CREDENTIAL_ENCRYPTION_KEY:JlAvfx6nkpzfPP5+wKUdLfWFHavAiBAr1jmpBYAvB74=}
+
 aws:
   credentials:
     access-key: ${AWS_ACCESS_KEY_ID}

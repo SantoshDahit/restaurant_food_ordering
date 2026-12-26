@@ -400,7 +400,8 @@ export interface PaymentCreateRequest {
   orderCode: string
   processedBy?: string
   paymentMethod: PaymentMethod
-  amount: number
+  /** Staff only (part payments); customers are always charged the amount due. */
+  amount?: number
   transactionRef?: string
   receiptNumber?: string
 }
@@ -413,7 +414,6 @@ export interface PaymentStatusUpdateRequest {
 export interface EsewaInitiateRequest {
   restaurantCode: string
   orderCode: string
-  amount: number
   successUrl: string
   failureUrl: string
 }

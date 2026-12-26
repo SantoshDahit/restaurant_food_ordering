@@ -13,6 +13,9 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.Set;
+import java.util.Arrays;
+import java.util.stream.Collectors;
 import java.util.Map;
 
 /**
@@ -28,6 +31,9 @@ import java.util.Map;
 public class EsewaGateway {
 
     private static final String SIGNED_FIELDS = "total_amount,transaction_uuid,product_code";
+
+    private static final Set<String> REQUIRED_CALLBACK_FIELDS = Set.of(
+            "transaction_code", "status", "total_amount", "transaction_uuid", "product_code");
 
     private final EsewaProperties properties;
     private final EsewaClient client;
@@ -139,8 +145,16 @@ public class EsewaGateway {
         if (signedFieldNames == null || signature == null) {
             return false;
         }
-        StringBuilder message = new StringBuilder();
         String[] names = signedFieldNames.split(",");
+        // The payload names its own signed fields. Insist that everything we rely
+        // on is covered; otherwise the signature we issue in initiate() (which
+        // has no status) could be replayed with an unsigned "COMPLETE" added.
+        Set<String> signed = Arrays.stream(names).map(String::trim).collect(Collectors.toSet());
+        if (!signed.containsAll(REQUIRED_CALLBACK_FIELDS)
+                || !creds.productCode().equals(node.path("product_code").asText())) {
+            return false;
+        }
+        StringBuilder message = new StringBuilder();
         for (int i = 0; i < names.length; i++) {
             if (i > 0) message.append(",");
             String name = names[i].trim();

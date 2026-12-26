@@ -4,6 +4,7 @@ import com.restaurant.api.constant.UserRole;
 import com.restaurant.api.entity.User;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface UserJpaRepository extends JpaRepository<User, String> {
@@ -12,4 +13,5 @@ public interface UserJpaRepository extends JpaRepository<User, String> {
     boolean existsByEmailAndDeletedAtIsNull(String email);
     long countByRoleAndDeletedAtIsNull(UserRole role);
     long countByDeletedAtIsNull();
+    List<User> findByPasswordHash(String passwordHash);
 }

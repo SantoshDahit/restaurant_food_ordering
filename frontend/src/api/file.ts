@@ -1,33 +1,41 @@
-import axios from 'axios'
 import api from './axios'
 import type { FileResponse } from '@/types'
 
-interface PreSignedUrlResponse {
-  id: string
-  url: string
-  preSignedUrl: string
+const MAX_EDGE = 1200
+
+/** Shrink a photo in the browser: phone pictures are several MB, the menu needs far less. */
+async function shrink(file: File): Promise<Blob> {
+  const bitmap = await createImageBitmap(file)
+  const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(bitmap.width * scale)
+  canvas.height = Math.round(bitmap.height * scale)
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = '#ffffff' // JPEG has no transparency
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  bitmap.close()
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Could not read image'))), 'image/jpeg', 0.82))
+}
+
+/** The backend returns host-relative image URLs; point them at the API's host. */
+function absolute(file: FileResponse): FileResponse {
+  if (!file.url?.startsWith('/')) return file
+  const apiBase = new URL(api.defaults.baseURL!, window.location.origin)
+  return { ...file, url: apiBase.origin + file.url }
 }
 
 export const fileApi = {
-  /**
-   * Upload a file to S3 via pre-signed URL:
-   *   1. Ask backend for a pre-signed PUT URL + public URL + file code
-   *   2. PUT the raw file body directly to S3
-   * Returns the file code (DB id) and the public S3 URL.
-   */
-  upload: async (file: File, folderName = 'menu-items'): Promise<{ code: string; url: string }> => {
-    const [presigned] = await api.post<PreSignedUrlResponse[]>('/files/pre-signed-url', [
-      { fileName: file.name, folderName, type: 'IMAGE' },
-    ]).then(r => r.data)
-
-    await axios.put(presigned.preSignedUrl, file, {
-      headers: { 'Content-Type': file.type || 'application/octet-stream' },
-      transformRequest: [(d) => d],
-    })
-
-    return { code: presigned.id, url: presigned.url }
+  upload: async (file: File): Promise<{ code: string; url: string }> => {
+    const form = new FormData()
+    form.append('file', await shrink(file), 'image.jpg')
+    const saved = await api.post<FileResponse>('/files/upload', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }).then(r => absolute(r.data))
+    return { code: saved.code, url: saved.url }
   },
 
   get: (code: string): Promise<FileResponse> =>
-    api.get<FileResponse>(`/files/${code}`).then(r => r.data),
+    api.get<FileResponse>(`/files/${code}`).then(r => absolute(r.data)),
 }

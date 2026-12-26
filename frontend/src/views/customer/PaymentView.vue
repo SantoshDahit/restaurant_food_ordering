@@ -6,7 +6,7 @@ import { ordersApi } from '@/api/orders'
 import { paymentApi } from '@/api/payment'
 import { toast } from 'vue-sonner'
 import {
-  Wallet, Smartphone, CreditCard, Banknote, Check,
+  Wallet, CreditCard, Banknote, Check,
   Loader2, Sparkles, ArrowRight, Mail, Receipt, QrCode,
 } from 'lucide-vue-next'
 import type { Component } from 'vue'
@@ -49,7 +49,6 @@ let fonepayPoll: ReturnType<typeof setInterval> | null = null
 const paymentMethods: { id: PaymentMethod; name: string; description: string; icon: Component; gradient: string }[] = [
   { id: 'FONEPAY',  name: 'Scan & Pay (QR)', description: 'eSewa, Khalti & bank apps', icon: QrCode, gradient: 'bg-destructive' },
   { id: 'ESEWA',    name: 'eSewa',     description: 'Digital wallet',  icon: Wallet,     gradient: 'bg-success' },
-  { id: 'KHALTI',   name: 'Khalti',    description: 'Digital wallet',  icon: Smartphone, gradient: 'bg-info' },
   { id: 'POS',      name: 'POS Machine', description: 'Card payment',  icon: CreditCard, gradient: 'bg-primary' },
   { id: 'CASH',     name: 'Cash',      description: 'Pay at counter',  icon: Banknote,   gradient: 'bg-muted-foreground' },
 ]
@@ -64,14 +63,14 @@ const ticketNumber = computed(() => order.value?.ticketNumber ?? null)
 //    scan-to-pay (Fonepay, payable by any wallet/bank app) + cash/POS.
 //  • Customer's OWN phone (QR sticker, or scanning the table QR): the opposite —
 //    hide Fonepay (you can't scan a QR on the phone you're paying from); show
-//    one-tap eSewa/Khalti + cash/POS.
+//    one-tap eSewa + cash/POS. (Khalti has no gateway integration yet.)
 const isSharedDevice = computed(() =>
   source.value === 'kiosk'
   || sessionStorage.getItem('sharedDevice') === 'true')
 
 const visibleMethods = computed(() =>
   isSharedDevice.value
-    ? paymentMethods.filter(m => m.id !== 'ESEWA' && m.id !== 'KHALTI')
+    ? paymentMethods.filter(m => m.id !== 'ESEWA')
     : paymentMethods.filter(m => m.id !== 'FONEPAY'))
 
 // CASH / POS are settled at the counter — the success screen shows "pay at the
@@ -120,13 +119,12 @@ async function processPayment() {
       restaurantCode: restaurantCode.value,
       orderCode: orderCode.value,
       paymentMethod: selectedMethod.value,
-      amount: finalTotal.value,
     })
     payment.value = { code: result.code, amount: result.amount }
     clearStoredCart()
     step.value = 'success'
-  } catch {
-    toast.error('Payment failed. Please try again.')
+  } catch (e: any) {
+    toast.error(e?.response?.data?.message ?? 'Payment failed. Please try again.')
     step.value = 'method'
   }
 }
@@ -151,7 +149,6 @@ async function payWithEsewa() {
     const res = await paymentApi.esewaInitiate({
       restaurantCode: restaurantCode.value,
       orderCode: orderCode.value,
-      amount: finalTotal.value,
       successUrl: returnUrl,
       failureUrl: returnUrl,
     })
@@ -168,8 +165,8 @@ async function payWithEsewa() {
     })
     document.body.appendChild(form)
     form.submit()
-  } catch {
-    toast.error('Could not start eSewa payment. Please try again.')
+  } catch (e: any) {
+    toast.error(e?.response?.data?.message ?? 'Could not start eSewa payment. Please try again.')
     step.value = 'method'
   }
 }
@@ -187,8 +184,8 @@ async function payWithFonepay() {
     fonepayQrImage.value = await QRCode.toDataURL(res.qrMessage, { width: 320, margin: 2 })
     step.value = 'fonepay'
     startFonepayPolling()
-  } catch {
-    toast.error('Could not start Fonepay payment. Please try again.')
+  } catch (e: any) {
+    toast.error(e?.response?.data?.message ?? 'Could not start Fonepay payment. Please try again.')
     step.value = 'method'
   }
 }

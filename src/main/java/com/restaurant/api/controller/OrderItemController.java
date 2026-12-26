@@ -24,7 +24,7 @@ public class OrderItemController {
     @PatchMapping("/{orderCode}/items/{code}")
     public OrderItemDto.Response updateItem(@PathVariable String orderCode,
                                             @PathVariable String code,
-                                            @RequestBody OrderItemDto.PatchRequest request) {
+                                            @Valid @RequestBody OrderItemDto.PatchRequest request) {
         return orderItemFacade.updateItem(orderCode, code, request);
     }
 

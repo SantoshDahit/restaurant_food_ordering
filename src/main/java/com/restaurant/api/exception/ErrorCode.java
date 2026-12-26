@@ -53,6 +53,8 @@ public enum ErrorCode {
     ORDER_ALREADY_PAID(HttpStatus.CONFLICT, "Order has already been paid"),
     PAYMENT_VERIFICATION_FAILED(HttpStatus.BAD_REQUEST, "Payment could not be verified with the gateway"),
     PAYMENT_AMOUNT_MISMATCH(HttpStatus.BAD_REQUEST, "Paid amount does not match the order amount"),
+    PAYMENT_METHOD_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "This payment method is not available here"),
+    PAYMENT_IN_PROGRESS(HttpStatus.CONFLICT, "A payment for this order is in progress. Please finish it or ask staff for help."),
     PAYMENT_GATEWAY_ERROR(HttpStatus.BAD_GATEWAY, "Payment gateway is unavailable"),
     FONEPAY_NOT_CONFIGURED(HttpStatus.BAD_REQUEST, "Fonepay is not configured for this restaurant"),
     ESEWA_NOT_CONFIGURED(HttpStatus.BAD_REQUEST, "eSewa is not configured for this restaurant"),
@@ -72,6 +74,8 @@ public enum ErrorCode {
 
     // File
     FILE_NOT_FOUND(HttpStatus.NOT_FOUND, "File not found"),
+    FILE_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "Image must be 2 MB or smaller"),
+    INVALID_FILE_TYPE(HttpStatus.BAD_REQUEST, "Only JPEG, PNG or WebP images are allowed"),
 
     // Email verification
     EMAIL_VERIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "Email verification record not found"),

@@ -5,7 +5,8 @@ spring:
 
   flyway:
     enabled: true
-    locations: classpath:db/migration
+    # New migrations go in db/shared, which TiDB (application-demo.yml) also runs.
+    locations: classpath:db/migration,classpath:db/shared
     baseline-on-migrate: true
     baseline-version: 0
     validate-on-migrate: true

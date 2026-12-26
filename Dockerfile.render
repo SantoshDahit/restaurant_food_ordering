@@ -1,0 +1,33 @@
+# Builds and runs the backend on Render's free plan (512 MB RAM, 0.1 CPU).
+# The VPS workflow uses ./Dockerfile, which expects a jar that is already built.
+FROM eclipse-temurin:17-jdk AS build
+WORKDIR /src
+COPY gradlew settings.gradle build.gradle ./
+COPY gradle gradle
+RUN chmod +x gradlew && ./gradlew dependencies --configuration runtimeClasspath --no-daemon -q > /dev/null
+COPY src/main src/main
+RUN ./gradlew bootJar --no-daemon -q
+# Unpack into plain jars: the JVM's class archive (below) cannot read nested ones.
+RUN mkdir -p /tmp/x /out && cd /tmp/x && jar xf /src/build/libs/*.jar \
+  && jar cf /out/app.jar -C BOOT-INF/classes . && mv BOOT-INF/lib /out/lib \
+  && cd /out && echo "-cp app.jar:$(ls lib/*.jar | sort | paste -sd: -)" > classpath
+
+FROM eclipse-temurin:17-jre
+WORKDIR /app
+COPY --from=build /out ./
+ENV SPRING_PROFILES_ACTIVE=demo
+# Tuned to stay under 512 MB and to spend as little CPU as possible on startup.
+ENV JAVA_FLAGS="-Xmx200m -Xss512k -XX:MaxMetaspaceSize=170m -XX:ReservedCodeCacheSize=48m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError -Djava.net.preferIPv4Stack=true"
+
+# Practice start that records the loaded classes in an archive, which makes real
+# starts much cheaper. There is no database here, so it is expected to stop with
+# an error once the classes are loaded. If the archive is ever missing or stale,
+# the JVM simply ignores it.
+RUN DB_HOST=127.0.0.1 DB_USERNAME=x DB_PASSWORD=x JWT_SECRET=build-only-build-only-build-only-build-only \
+  CREDENTIAL_ENCRYPTION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= \
+  SPRING_FLYWAY_ENABLED=false SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT=500 \
+  SPRING_JPA_PROPERTIES_HIBERNATE_TEMP_USE_JDBC_METADATA_DEFAULTS=false \
+  java $JAVA_FLAGS -XX:ArchiveClassesAtExit=app.jsa @classpath com.restaurant.api.RestaurantApplication > /tmp/train.log 2>&1; \
+  grep -E "APPLICATION FAILED|Caused by|Started" /tmp/train.log | tail -3; ls -l app.jsa
+
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_FLAGS -XX:SharedArchiveFile=app.jsa -Xshare:auto @classpath com.restaurant.api.RestaurantApplication"]

@@ -13,7 +13,6 @@ import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
-import java.util.Enumeration;
 
 @Slf4j
 @Component
@@ -32,25 +31,15 @@ public class CustomAccessDeniedHandler implements AccessDeniedHandler {
         String query = request.getQueryString();
         String fullUrl = uri + (query != null ? "?" + query : "");
 
-        StringBuilder headers = new StringBuilder();
-        Enumeration<String> headerNames = request.getHeaderNames();
-        while (headerNames.hasMoreElements()) {
-            String name = headerNames.nextElement();
-            String value = request.getHeader(name);
-            headers.append(name).append(":\"").append(value).append("\", ");
-        }
-        if (headers.length() > 2) {
-            headers.setLength(headers.length() - 2);
-        }
-
-        log.warn("Access Denied: {} {}, headers=[{}]", method, fullUrl, headers);
+        // Never log headers here: they include the bearer token.
+        log.warn("Access Denied: {} {}", method, fullUrl);
 
         ErrorResponse errorResponse = new ErrorResponse(ErrorCode.ACCESS_DENIED);
 
         String res = objectMapper.writeValueAsString(errorResponse);
         response.setContentType("application/json");
         response.setCharacterEncoding("UTF-8");
-        response.setStatus(HttpStatus.UNAUTHORIZED.value());
+        response.setStatus(HttpStatus.FORBIDDEN.value());
         response.getWriter().write(res);
     }
 }
